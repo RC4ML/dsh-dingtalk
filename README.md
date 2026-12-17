@@ -1,5 +1,7 @@
 # DSH DingTalk
 
+> This is the RC4ML fork of [DingTalk-Real-AI/dsh-dingtalk](https://github.com/DingTalk-Real-AI/dsh-dingtalk) (based on upstream `v0.10.2`), adding only a **bot extension-command registry** (see "Extension commands" below). Tags follow `vX.Y.Z-rc4ml.N`; rebasing over upstream releases must replay this patch.
+
 文件接收与回传：支持机器人单聊接收不超过 20 MB 的附件，并通过会话专属 `send_file` / `send_image` 工具将工作区内的文件或图片回传原单聊或群聊。文件格式、权限、平台限制和使用方式见[中文文件指南](README.zh-CN.md#文件接收与回传)。
 
 [简体中文](README.zh-CN.md) | English
@@ -155,6 +157,26 @@ If a project lives on an external volume or a volume named `A`, for example `/Vo
 ```
 
 Wait for the confirmation that new tasks will run in that directory, then send the task. Merely placing files there does **not** start a background scan or execute anything; it selects the workspace for tasks you explicitly send. Use `/cd reset` to return to the default workspace.
+
+### Extension commands (fork addition)
+
+Other Cordis plugins in the same `dsh web` process can register bot slash commands through the `dingtalkCommands` service. Commands run after sender authorization and group allowlist checks, but before the model session, and are handled directly by the registrant:
+
+```js
+// inside another plugin's apply(ctx)
+ctx.inject(['dingtalkCommands'], (sub) => {
+  const dispose = sub.dingtalkCommands.register({
+    name: 'overleaf-create',
+    description: 'Create an Overleaf project and reply with the share link',
+    async handle(args, { reply }) {
+      await reply(`received: ${args}`)
+    },
+  })
+  sub.effect(() => dispose())
+})
+```
+
+See `src/command-registry.ts` (`DingtalkCommandDefinition`) for the interface. Built-in commands (`/help` `/status` `/new` `/stop` `/model` `/ws` `/cd`) cannot be shadowed; registered commands appear in the "Extension commands" section of `/help`, duplicate names throw, and handler errors are surfaced to the sender by the bot.
 
 To let the bot use DingTalk calendar, group chat, Todo, and other DWS functions, enable DWS during `setup` and run `dws auth login` locally when prompted. Normal chat does not require DWS. Never send Client Secrets, binding codes, or other credentials to the bot.
 

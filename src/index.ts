@@ -25,6 +25,7 @@ import { Bridge } from './bridge.js'
 import { JsonStore } from './jsonstore.js'
 import { Queue } from './queue.js'
 import { Commands, isSessionControl, type ModelOverride } from './commands.js'
+import { CommandRegistry } from './command-registry.js'
 import { QuestionManager } from './questions.js'
 import { WorkspaceLinker } from './workspace.js'
 import { InteractionCards } from './interaction-card.js'
@@ -64,9 +65,26 @@ import type {
 export const name = 'dingtalk-channel'
 export const inject = ['agents', 'agentDefaultModel', 'credentials', 'llm']
 export { Config }
+export type { DingtalkCommandDefinition, DingtalkCommandContext } from './command-registry.js'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * 扩展命令注册表：其他插件通过
+     * `ctx.inject(['dingtalkCommands'], registry => ...)` 消费，
+     * 用 registry.register(...) 向机器人注册斜杠命令。
+     */
+    dingtalkCommands: CommandRegistry
+  }
+}
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const log = (line: string) => console.log(`[dsh-dingtalk ${new Date().toTimeString().slice(0, 8)}] ${line}`)
+
+  // 扩展命令注册表：所有机器人账号与数字员工共用，随本插件 fiber 卸载。
+  // 测试替身 ctx 可能没有 reflect 服务；缺失时注册表照常工作，只是不对外暴露。
+  const commandRegistry = new CommandRegistry()
+  ctx.reflect?.provide?.('dingtalkCommands', commandRegistry)
 
   const credentialProvider = (ctx as any).credentials as
     | {
@@ -92,7 +110,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const cwd = config.workspace || path.join(os.homedir(), 'dsh-dingtalk-workspace')
   fs.mkdirSync(cwd, { recursive: true })
   const employees = new EmployeeRuntimeRegistry((employee, instanceId) =>
-    startDigitalEmployee(ctx, config, employee, cwd, instanceId),
+    startDigitalEmployee(ctx, config, employee, cwd, instanceId, commandRegistry),
   )
   let controlReady = false
   try {
@@ -153,7 +171,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   await Promise.all([
     ...resolution.accounts.map(async (account) => {
       try {
-        await startAccount(ctx, config, account, cwd, dwsTools)
+        await startAccount(ctx, config, account, cwd, dwsTools, commandRegistry)
       } catch (error) {
         log(`robot ${account.id}: failed to start (${error instanceof Error ? error.message : error})`)
       }
@@ -176,6 +194,7 @@ async function startDigitalEmployee(
   employee: DigitalEmployeeConfig,
   cwd: string,
   runtimeInstanceId: string,
+  commandRegistry: CommandRegistry,
 ): Promise<EmployeeRuntime> {
   const log = (line: string) =>
     console.log(`[dsh-dingtalk:de:${employee.agentUuid} ${new Date().toTimeString().slice(0, 8)}] ${line}`)
@@ -281,6 +300,7 @@ async function startDigitalEmployee(
   )
   commands = new Commands({
     agents,
+    registry: commandRegistry,
     outbound: {
       sendMarkdown: async (message, _title, text) => {
         const event = commandReplyEvents.get(message.msgId)
@@ -429,6 +449,7 @@ async function startAccount(
   account: RuntimeAccount,
   cwd: string,
   dwsTools: DwsTools | undefined,
+  commandRegistry: CommandRegistry,
 ): Promise<void> {
   const { clientId, clientSecret } = account
   const log = (line: string) =>
@@ -617,6 +638,7 @@ async function startAccount(
   })
   const commands = new Commands({
     agents,
+    registry: commandRegistry,
     outbound: replySink,
     bindings,
     modelOverrides,

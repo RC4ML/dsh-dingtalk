@@ -2,6 +2,8 @@
  * Slash commands — handled locally, never sent to the model:
  * /status /new /stop /model /help, plus the queue-busy numeric choice
  * ("2" = interrupt) captured while a busy notice is pending.
+ * Other plugins can register extra commands via the dingtalkCommands
+ * service (see command-registry.ts); built-in names cannot be shadowed.
  */
 import { existsSync, statSync } from 'node:fs'
 import type { HostAgentRegistry } from './host.js'
@@ -11,6 +13,7 @@ import type { Bindings } from './bridge.js'
 import type { JsonStore } from './jsonstore.js'
 import type { Queue } from './queue.js'
 import type { ReplySink } from './reply-sink.js'
+import { RESERVED_COMMAND_NAMES, type CommandRegistry } from './command-registry.js'
 
 export interface ModelOverride {
   provider: string
@@ -33,6 +36,8 @@ export interface CommandDeps {
   /** Registered host workspaces for /ws; empty when the registry is unavailable. */
   listWorkspaces?(): Promise<Array<{ path: string; title?: string }>>
   defaultWorkspace?: string
+  /** 扩展命令注册表（ctx.dingtalkCommands 服务）；未接线时仅内置命令可用。 */
+  registry?: CommandRegistry
   markdownTitle: string
   log(line: string): void
 }
@@ -49,6 +54,13 @@ const HELP = [
   '- `/cd <路径或序号>` 切换本会话工作目录（会重开会话生效）；`/cd reset` 恢复默认',
   '- `/help` 本清单',
 ].join('\n')
+
+/** /help 文本：有扩展命令时追加分节。 */
+function helpText(registry: CommandRegistry | undefined): string {
+  const extra = registry?.list() ?? []
+  if (!extra.length) return HELP
+  return [HELP, '', '**扩展命令**', ...extra.map((c) => `- \`/${c.name}\` ${c.description}`)].join('\n')
+}
 
 /** Commands that must win over a pending human-interaction answer. */
 export function isSessionControl(text: string): boolean {
@@ -168,9 +180,26 @@ export class Commands {
     if (!text.startsWith('/')) return false
     const [cmd, sub, ...rest] = text.split(/\s+/)
 
+    // 扩展命令：内置命令名优先（注册端已拒绝保留名），其余斜杠命令先查
+    // 注册表，未命中才走内置 switch（其 default 会回复「未知命令」）。
+    if (!RESERVED_COMMAND_NAMES.has(cmd)) {
+      const external = this.deps.registry?.get(cmd.slice(1))
+      if (external) {
+        const args = [sub, ...rest].filter(Boolean).join(' ').trim()
+        try {
+          await external.handle(args, { msg, scopeKey, reply })
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err)
+          this.deps.log(`扩展命令 /${external.name} 执行失败：${detail}`)
+          await reply(`⚠️ 命令 \`/${external.name}\` 执行失败：${detail}`)
+        }
+        return true
+      }
+    }
+
     switch (cmd) {
       case '/help':
-        await reply(HELP)
+        await reply(helpText(this.deps.registry))
         return true
 
       case '/status': {
@@ -246,7 +275,7 @@ export class Commands {
           await reply(`✅ 本会话模型已切换为 \`${override.provider}/${override.model}\`，会话已重开（新上下文生效）。`)
           return true
         }
-        await reply(HELP)
+        await reply(helpText(this.deps.registry))
         return true
       }
 
@@ -304,7 +333,7 @@ export class Commands {
       }
 
       default:
-        await reply(`未知命令 \`${cmd}\`\n\n${HELP}`)
+        await reply(`未知命令 \`${cmd}\`\n\n${helpText(this.deps.registry)}`)
         return true
     }
   }

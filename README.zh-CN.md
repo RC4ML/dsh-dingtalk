@@ -1,5 +1,7 @@
 # DSH 钉钉连接器
 
+> 本仓库是 [DingTalk-Real-AI/dsh-dingtalk](https://github.com/DingTalk-Real-AI/dsh-dingtalk) 的 RC4ML fork（基于上游 `v0.10.2`），仅新增**钉钉机器人扩展命令注册表**（见下文「扩展命令」一节）。发布 tag 采用 `vX.Y.Z-rc4ml.N`，跟随上游升级时需要重放本仓库的补丁。
+
 简体中文 | [English](README.md)
 
 把运行在本机的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）接入钉钉。连接器通过 Stream 长连接收发消息，无需公网入口。
@@ -176,6 +178,26 @@ pnpm config get registry
 ```
 
 收到“新任务在该目录执行”后，再发送要做的事。把文件放进该目录**不会**触发后台扫描或自动执行；它只是把后续由你发起的任务放到正确工作区。发送 `/cd reset` 可恢复默认工作区。
+
+### 扩展命令（本 fork 新增）
+
+同一 `dsh web` 进程内的其他 Cordis 插件可以通过 `dingtalkCommands` 服务向机器人注册斜杠命令。命令在发送者授权与群白名单检查之后、进入模型会话之前执行，直接由注册方处理并回复：
+
+```js
+// 其他插件的 apply(ctx) 中
+ctx.inject(['dingtalkCommands'], (sub) => {
+  const dispose = sub.dingtalkCommands.register({
+    name: 'overleaf-create',
+    description: '创建 Overleaf 项目并回复协作链接',
+    async handle(args, { reply }) {
+      await reply(`已收到：${args}`)
+    },
+  })
+  sub.effect(() => dispose())
+})
+```
+
+接口细节见 `src/command-registry.ts`（`DingtalkCommandDefinition`）。内置命令（`/help` `/status` `/new` `/stop` `/model` `/ws` `/cd`）不可被遮蔽；已注册命令会出现在 `/help` 的「扩展命令」区，同名重复注册会抛错，处理函数抛错时机器人兜底回复错误文本。
 
 要让机器人操作钉钉日历、群聊、待办等 DWS 能力，请在 `setup` 中开启 DWS，并按提示在本机执行 `dws auth login`。普通聊天不依赖 DWS；不要把 Client Secret、绑定口令或其他凭据发到机器人对话中。
 
