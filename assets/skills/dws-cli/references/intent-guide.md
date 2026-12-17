@@ -18,6 +18,9 @@
 | "让机器人在群里发个通知" | 机器人群发 | `chat message send-by-bot` | `chat message send-by-webhook` | 企业内部机器人发消息，需 robotCode |
 | "通过 Webhook 发告警到群里" | Webhook 告警 | `chat message send-by-webhook` | `chat message send-by-bot` | 自定义机器人 Webhook，需 token |
 | "给张三发一条机器人单聊消息" | 机器人单聊 | `chat message send-by-bot --users` | — | 机器人批量单聊，先查 userId |
+| "实验室服务器怎么用/报销流程是什么" | 知识库检索问答 | `wiki`（检索问答工作流） | `devdoc` | 事实性问题先查团队知识库再回答，不是开发文档 |
+| "知识库里有没有讲 X 的文档" | 搜索知识库节点 | `wiki +node-search` | `devdoc` | 钉钉知识库/团队文档库，不是开放平台文档 |
+| "把这篇整理成文档放进知识库" | 知识库建节点 | `wiki +node-create` | `aitable` | 在知识库下新建 adoc 文档节点 |
 
 ---
 
@@ -81,6 +84,23 @@
 
 ---
 
+### 5. wiki vs devdoc vs report — 知识库 vs 开发文档 vs 日志
+
+**用 `wiki` 的场景**：
+- "实验室服务器怎么用" / "报销流程是什么" — 事实性问题，按 wiki.md 的检索问答工作流先查知识库
+- "知识库里有没有讲 GPU 调度的文档" — 搜索库内节点
+- "把这份纪要放进团队知识库" — 创建 adoc 节点
+
+**用 `devdoc` 的场景**：
+- "OAuth2 怎么接入" / "API 报错 403" — 钉钉开放平台的开发文档
+
+**用 `report` 的场景**：
+- "帮我写今天的日报" — 钉钉日志系统
+
+**判断关键**：用户问"是什么/怎么做"的事实性问题→ 先检索 `wiki`；开发调试→ `devdoc`；写日报周报→ `report`
+
+---
+
 ## 跨产品工作流路由
 
 以下场景需要多个产品配合完成，注意上下文传递顺序。
@@ -111,4 +131,19 @@ dws contact user search --keyword "张三" --format json
 
 # 2. 创建待办
 dws todo task create --title "任务内容" --executors <USER_ID> --format json
+```
+
+### 知识库检索问答（wiki → doc）
+
+用户问事实性问题（如"实验室服务器怎么用"）时，先检索知识库再回答：
+
+```bash
+# 1. 解析知识库 workspaceId（已知 ID 可跳过；按名称需全量后精确匹配唯一项）
+dws wiki +space-list --type orgWikiSpace --limit 50 --page-all --format json
+
+# 2. 按关键词搜索库内节点
+dws wiki +node-search --workspace <WORKSPACE_ID> --query "服务器" --limit 30 --format json
+
+# 3. 读取最相关节点正文后回答，注明来源节点名称
+dws doc read --node <NODE_ID> --format json
 ```

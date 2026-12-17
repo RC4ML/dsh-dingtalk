@@ -1,8 +1,9 @@
 ---
 name: dws-cli
 description: |
-  在钉钉会话中通过 dws CLI 管理钉钉产品能力（AI表格/日历/通讯录/群聊与机器人/待办/审批/考勤/日志/DING消息/工作台等）。
-  当用户需要操作表格数据、管理日程会议、查询通讯录、管理群聊、机器人发消息、创建待办、提交审批、查看考勤、提交日报周报时使用。
+  在钉钉会话中通过 dws CLI 管理钉钉产品能力（AI表格/日历/通讯录/群聊与机器人/待办/审批/考勤/日志/DING消息/工作台/知识库等）。
+  当用户需要操作表格数据、管理日程会议、查询通讯录、管理群聊、机器人发消息、创建待办、提交审批、查看考勤、提交日报周报、
+  检索知识库资料回答问题时使用。
 cli_version: ">=1.0.6"
 ---
 
@@ -48,6 +49,7 @@ cli_version: ">=1.0.6"
 | `ding`            | DING消息：发送/撤回（应用内/短信/电话）                              | [ding.md](./references/products/ding.md)                       |
 | `report`          | 日志：按模版创建/收件箱/已发送/模版查看/详情/已读统计                         | [report.md](./references/products/report.md)                   |
 | `todo`            | 待办：创建(含优先级/截止时间)/查询/修改/标记完成/删除                       | [todo.md](./references/products/todo.md)                       |
+| `wiki`            | 知识库：空间/节点检索问答/节点管理/成员/分享范围/动态                        | [wiki.md](./references/products/wiki.md)                       |
 | `workbench`       | 工作台：应用管理                                             | [workbench.md](./references/products/workbench.md)             |
 
 ## 意图判断决策树
@@ -62,11 +64,14 @@ cli_version: ">=1.0.6"
 用户提到"DING/紧急消息/电话提醒" → `ding`
 用户提到"日志/日报/周报/日志统计/写日报/提交周报/发日志/填日志" → `report`
 用户提到"待办/TODO/任务提醒" → `todo`
+用户提到"知识库/wiki/团队文档库/查资料/检索文档/实验室手册" → `wiki`（事实性问题优先按 wiki.md 的检索问答工作流查知识库，再回答）
 用户提到"工作台/应用管理" → `workbench`
 
 关键区分: aitable(数据表格) vs todo(待办任务)
 关键区分: report(钉钉日志/日报周报) vs todo(待办任务)
 关键区分: chat send-by-bot(机器人身份发消息) vs send-by-webhook(自定义机器人Webhook告警)
+关键区分: wiki(钉钉知识库/在线文档检索) vs devdoc(钉钉开放平台开发文档)
+关键区分: wiki 检索问答(读知识库回答问题) vs report(用户提交日报周报)
 
 > 更多易混淆场景见 [intent-guide.md](./references/intent-guide.md)
 
@@ -83,6 +88,10 @@ cli_version: ">=1.0.6"
 | `calendar` | `room delete` | 取消会议室预定 |
 | `chat` | `group members remove` | 移除群成员 |
 | `todo` | `task delete` | 删除待办 |
+| `wiki` | `+node-delete` | 删除知识库节点 |
+| `wiki` | `+delete-space` | 删除整个知识库 |
+| `wiki` | `member remove` | 移除知识库成员 |
+| `wiki` | `permission set-share-scope` | 修改整个空间的分享范围（PRIVATE 会抹除节点档位） |
 
 ### 确认流程
 ```
